@@ -2,8 +2,9 @@
 
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import PostCard from '@/components/PostCard';
+import { fetchAuthStatus, loginWithPin } from '@/components/PinGate';
 import { CATEGORIES, categoryJa, categoryJaToKorean } from '@/lib/categories';
 import { Post } from '@/types/post';
 
@@ -16,38 +17,52 @@ export default function HomeContent() {
   const category = categoryJaToKorean[categoryParam] || '전체';
   const q = searchParams.get('q') || '';
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  // 어떤 (category, q) 조합에 대한 결과인지 함께 저장 → 로딩 상태는 파생값으로 계산
+  const queryKey = `${category}\n${q}`;
+  const [result, setResult] = useState<{ key: string; posts: Post[]; error: string } | null>(null);
+  const loading = result?.key !== queryKey;
+  const posts = loading ? [] : result.posts;
+  const loadError = loading ? '' : result.error;
+
+  // URL 의 q 가 바뀌면 검색창도 맞춰준다 (effect 대신 렌더 중 갱신)
   const [searchInput, setSearchInput] = useState(q);
+  const [prevQ, setPrevQ] = useState(q);
+  if (q !== prevQ) {
+    setPrevQ(q);
+    setSearchInput(q);
+  }
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState(false);
+  const [pinError, setPinError] = useState('');
   const pinRef = useRef<HTMLInputElement>(null);
 
-  const fetchPosts = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    let cancelled = false;
     const params = new URLSearchParams();
     if (category !== '전체') params.set('category', category);
     if (q) params.set('q', q);
-    const res = await fetch(`/api/posts?${params}`);
-    const data = await res.json();
-    setPosts(data);
-    setLoading(false);
-  }, [category, q]);
+
+    fetch(`/api/posts?${params}`)
+      .then(async (res) => {
+        if (res.status === 401) throw new Error('秘密フォルダを見るにはPINが必要です。');
+        if (!res.ok) throw new Error('記事を読み込めませんでした。');
+        return (await res.json()) as Post[];
+      })
+      .then((data) => {
+        if (!cancelled) setResult({ key: queryKey, posts: data, error: '' });
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setResult({ key: queryKey, posts: [], error: e.message || '記事を読み込めませんでした。' });
+      });
+
+    return () => { cancelled = true; };
+  }, [category, q, queryKey]);
 
   useEffect(() => {
-    fetchPosts();
-  }, [fetchPosts]);
-
-  useEffect(() => {
-    setSearchInput(q);
-  }, [q]);
-
-  useEffect(() => {
-    if (showPinModal) {
-      setTimeout(() => pinRef.current?.focus(), 50);
-    }
+    if (!showPinModal) return;
+    const t = setTimeout(() => pinRef.current?.focus(), 50);
+    return () => clearTimeout(t);
   }, [showPinModal]);
 
   // URL에 일본어 파라미터를 사용하는 href 생성
@@ -56,31 +71,25 @@ export default function HomeContent() {
     return `/?category=${encodeURIComponent(categoryJa[cat])}`;
   };
 
-  // 비밀폴더는 PIN 체크가 필요해서 버튼으로 처리
-  const handleSecretClick = () => {
-    const unlocked = sessionStorage.getItem('secret-unlocked') === 'true';
-    if (!unlocked) {
-      setShowPinModal(true);
-      setPinInput('');
-      setPinError(false);
-    } else {
+  // 비밀폴더는 서버 세션(httpOnly 쿠키)으로 확인
+  const handleSecretClick = async () => {
+    if (await fetchAuthStatus()) {
       window.location.href = getCategoryHref('비밀폴더');
+      return;
     }
+    setShowPinModal(true);
+    setPinInput('');
+    setPinError('');
   };
 
   const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/secret-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: pinInput }),
-    });
-    if (res.ok) {
-      sessionStorage.setItem('secret-unlocked', 'true');
+    const login = await loginWithPin(pinInput);
+    if (login.ok) {
       setShowPinModal(false);
       window.location.href = getCategoryHref('비밀폴더');
     } else {
-      setPinError(true);
+      setPinError(login.error ?? 'PINが違います');
       setPinInput('');
     }
   };
@@ -207,9 +216,9 @@ export default function HomeContent() {
           </div>
         ) : (
           <div className="text-center py-20 text-stone-400">
-            <span className="text-4xl block mb-4">📭</span>
+            <span className="text-4xl block mb-4">{loadError ? '⚠️' : '📭'}</span>
             <p className="text-lg font-semibold">
-              {q ? `「${q}」の検索結果はありません` : 'まだ記事がありません'}
+              {loadError || (q ? `「${q}」の検索結果はありません` : 'まだ記事がありません')}
             </p>
           </div>
         )}
@@ -237,7 +246,7 @@ export default function HomeContent() {
                 value={pinInput}
                 onChange={(e) => {
                   setPinInput(e.target.value);
-                  setPinError(false);
+                  setPinError('');
                 }}
                 placeholder="• • • •"
                 maxLength={8}
@@ -248,7 +257,7 @@ export default function HomeContent() {
                 } focus:ring-2`}
               />
               {pinError && (
-                <p className="text-xs text-rose-500 text-center">PINが違います</p>
+                <p className="text-xs text-rose-500 text-center">{pinError}</p>
               )}
               <button
                 type="submit"

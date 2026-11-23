@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { Category } from '@/types/post';
 import { categoryStyle, categoryJa } from '@/lib/categories';
+import PinGate from '@/components/PinGate';
 
 const WRITE_CATEGORIES: Category[] = ['요리', '공부', '잡동사니', '비밀폴더'];
 
@@ -21,12 +22,17 @@ function getYouTubeId(url: string): string | null {
 }
 
 export default function EditPage() {
+  // 로그인 후에 EditForm 이 마운트되므로 비밀폴더 글도 정상적으로 불러올 수 있다
+  return (
+    <PinGate>
+      <EditForm />
+    </PinGate>
+  );
+}
+
+function EditForm() {
   const router = useRouter();
   const { slug } = useParams<{ slug: string }>();
-
-  const [pin, setPin] = useState('');
-  const [pinVerified, setPinVerified] = useState(false);
-  const [pinError, setPinError] = useState('');
 
   const [form, setForm] = useState({
     title: '',
@@ -62,7 +68,7 @@ export default function EditPage() {
 
   useEffect(() => {
     fetch(`/api/posts/${slug}`)
-      .then((r) => r.json())
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((post) => {
         setForm({ title: post.title, category: post.category, emoji: post.emoji, content: post.content });
         // 저장된 커버가 YouTube 썸네일인지 업로드 사진인지 감지
@@ -158,18 +164,6 @@ export default function EditPage() {
     await uploadFile(file, 'content');
   };
 
-  const verifyPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await fetch('/api/secret-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin }),
-    });
-    const data = await res.json();
-    if (data.ok) { setPinVerified(true); setPinError(''); }
-    else { setPinError('パスワードが違います。'); }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title.trim()) { setError('タイトルを入力してください。'); return; }
@@ -189,22 +183,6 @@ export default function EditPage() {
     } catch { setError('ネットワークエラーが発生しました。'); }
     finally { setSubmitting(false); }
   };
-
-  if (!pinVerified) {
-    return (
-      <div className="max-w-sm mx-auto px-6 py-24 flex flex-col items-center gap-6">
-        <div className="text-5xl">🔑</div>
-        <h2 className="text-xl font-bold text-stone-800">パスワード確認</h2>
-        <form onSubmit={verifyPin} className="w-full flex flex-col gap-3">
-          <input type="password" value={pin} onChange={(e) => setPin(e.target.value)}
-            placeholder="パスワードを入力してください"
-            className="w-full px-5 py-3 rounded-2xl border border-stone-200 text-stone-800 text-sm outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-100 transition-all" />
-          {pinError && <p className="text-sm text-rose-500">{pinError}</p>}
-          <button type="submit" className="w-full py-3 rounded-full bg-rose-500 text-white font-semibold text-sm hover:bg-rose-600 transition-colors">確認</button>
-        </form>
-      </div>
-    );
-  }
 
   if (loading) return <div className="flex justify-center py-24 text-stone-400">読み込み中...</div>;
 

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { loginWithPin } from '@/components/PinGate';
 
 export default function PostActions({ slug }: { slug: string }) {
   const router = useRouter();
@@ -16,20 +17,20 @@ export default function PostActions({ slug }: { slug: string }) {
     setDeleting(true);
     setPinError('');
 
-    const verifyRes = await fetch('/api/secret-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin }),
-    });
-    const { ok } = await verifyRes.json();
-
-    if (!ok) {
-      setPinError('パスワードが違います。');
+    // 삭제 전 PIN 재확인 → 서버가 세션 쿠키 발급, DELETE API 가 그 쿠키를 검사
+    const login = await loginWithPin(pin);
+    if (!login.ok) {
+      setPinError(login.error ?? 'パスワードが違います。');
       setDeleting(false);
       return;
     }
 
-    const res = await fetch(`/api/posts/${slug}`, { method: 'DELETE' });
+    const res = await fetch(`/api/posts/${slug}`, { method: 'DELETE' }).catch(() => null);
+    if (!res) {
+      setPinError('ネットワークエラーが発生しました。');
+      setDeleting(false);
+      return;
+    }
     if (res.ok) {
       router.push('/');
       router.refresh();

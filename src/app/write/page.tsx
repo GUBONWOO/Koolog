@@ -4,6 +4,7 @@ import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Category } from '@/types/post';
 import { categoryStyle, categoryJa } from '@/lib/categories';
+import PinGate from '@/components/PinGate';
 
 const WRITE_CATEGORIES: Category[] = ['요리', '공부', '잡동사니', '비밀폴더'];
 
@@ -21,6 +22,14 @@ function getYouTubeId(url: string): string | null {
 }
 
 export default function WritePage() {
+  return (
+    <PinGate>
+      <WriteForm />
+    </PinGate>
+  );
+}
+
+function WriteForm() {
   const router = useRouter();
   const [form, setForm] = useState({
     title: '',

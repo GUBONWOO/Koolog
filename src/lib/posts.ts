@@ -1,9 +1,13 @@
 import pool, { initDB } from './db';
 import { Post, Category } from '@/types/post';
+import { SECRET_CATEGORY } from './validate';
 
 let initPromise: Promise<void> | null = null;
 async function ensureDB() {
-  if (!initPromise) initPromise = initDB();
+  if (!initPromise) {
+    // 실패 시 다음 요청에서 재시도할 수 있도록 초기화
+    initPromise = initDB().catch((e) => { initPromise = null; throw e; });
+  }
   await initPromise;
 }
 
@@ -28,18 +32,23 @@ function rowToPost(row: Record<string, unknown>): Post {
   };
 }
 
+const EXCERPT_LEN = 120;
+
 function makeExcerpt(content: string): string {
-  return (
-    content
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-      .replace(/#{1,6}\s/g, '')
-      .replace(/[*`\-]/g, '')
-      .replace(/\n+/g, ' ')
-      .trim()
-      .slice(0, 120) + '...'
-  );
+  const text = content
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/#{1,6}\s/g, '')
+    .replace(/[*`\-]/g, '')
+    .replace(/\n+/g, ' ')
+    .trim();
+  const chars = [...text];
+  return chars.length > EXCERPT_LEN ? chars.slice(0, EXCERPT_LEN).join('') + '...' : text;
 }
 
+/**
+ * 비밀폴더 글은 category === '비밀폴더' 로 명시적으로 요청했을 때만 반환한다.
+ * ('전체' 목록·검색에는 섞이지 않음. 권한 확인은 호출하는 쪽에서 한다.)
+ */
 export async function getPosts(category?: string, q?: string): Promise<Post[]> {
   await ensureDB();
 
@@ -50,10 +59,14 @@ export async function getPosts(category?: string, q?: string): Promise<Post[]> {
   if (category && category !== '전체') {
     conditions.push(`category = $${idx++}`);
     values.push(category);
+  } else {
+    conditions.push(`category <> $${idx++}`);
+    values.push(SECRET_CATEGORY);
   }
   if (q) {
     conditions.push(`(title ILIKE $${idx} OR content ILIKE $${idx} OR excerpt ILIKE $${idx})`);
-    values.push(`%${q}%`);
+    // LIKE 와일드카드(% _ \) 이스케이프
+    values.push(`%${q.replace(/[\\%_]/g, '\\$&')}%`);
     idx++;
   }
 

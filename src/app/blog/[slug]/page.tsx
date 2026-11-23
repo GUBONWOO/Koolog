@@ -3,11 +3,23 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { headers } from 'next/headers';
 import { getPostBySlug } from '@/lib/posts';
 import { categoryStyle, categoryJa } from '@/lib/categories';
+import { isAuthed } from '@/lib/auth';
+import { isInternalRequest } from '@/lib/ip';
+import { SECRET_CATEGORY } from '@/lib/validate';
 import PostActions from './PostActions';
 
 export const dynamic = 'force-dynamic';
+
+/** 비밀폴더 글은 로그인한 경우에만 반환 (그 외에는 존재하지 않는 것처럼 처리) */
+async function getVisiblePost(slug: string) {
+  const post = await getPostBySlug(slug);
+  if (!post) return undefined;
+  if (post.category === SECRET_CATEGORY && !(await isAuthed())) return undefined;
+  return post;
+}
 
 export async function generateMetadata({
   params,
@@ -15,8 +27,11 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const post = await getPostBySlug(slug);
+  const post = await getVisiblePost(slug);
   if (!post) return { title: '記事が見つかりません' };
+  if (post.category === SECRET_CATEGORY) {
+    return { title: post.title, robots: { index: false, follow: false } };
+  }
 
   return {
     title: post.title,
@@ -36,11 +51,14 @@ export default async function BlogPostPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const post = await getPostBySlug(slug);
+  const post = await getVisiblePost(slug);
 
   if (!post) notFound();
 
-  const style = categoryStyle[post.category];
+  // 편집·삭제 버튼은 내부 네트워크에서만 표시
+  const canManage = isInternalRequest(await headers());
+
+  const style = categoryStyle[post.category] ?? categoryStyle['잡동사니'];
 
   const createdAt = new Date(post.createdAt).toLocaleDateString('ja-JP', {
     year: 'numeric',
@@ -95,7 +113,7 @@ export default async function BlogPostPage({
             <span className="text-xs text-stone-400">更新日 {updatedAt}</span>
           )}
         </div>
-        <PostActions slug={slug} />
+        {canManage && <PostActions slug={slug} />}
       </div>
 
       <h1

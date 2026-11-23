@@ -3,7 +3,7 @@ import { Post } from '@/types/post';
 import { categoryStyle, categoryJa } from '@/lib/categories';
 
 export default function PostCard({ post }: { post: Post }) {
-  const style = categoryStyle[post.category];
+  const style = categoryStyle[post.category] ?? categoryStyle['잡동사니'];
 
   return (
     <Link href={`/blog/${post.slug}`} className="group block">

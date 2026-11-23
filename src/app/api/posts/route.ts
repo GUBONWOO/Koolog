@@ -1,30 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPosts, createPost } from '@/lib/posts';
-import { Category } from '@/types/post';
+import { isAuthed, requireAdmin } from '@/lib/auth';
+import { isCategory, parsePostInput, readJson, SECRET_CATEGORY } from '@/lib/validate';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
-  const category = searchParams.get('category') || '전체';
-  const q = searchParams.get('q') || '';
+  const rawCategory = searchParams.get('category') || '전체';
+  const category = isCategory(rawCategory) ? rawCategory : '전체';
+  const q = (searchParams.get('q') || '').slice(0, 100);
+
+  if (category === SECRET_CATEGORY && !(await isAuthed())) {
+    return NextResponse.json({ error: 'ログインが必要です。' }, { status: 401 });
+  }
 
   const posts = await getPosts(category, q);
   return NextResponse.json(posts);
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json();
-  const { title, category, content, emoji, coverImage } = body as {
-    title: string;
-    category: Category;
-    content: string;
-    emoji: string;
-    coverImage?: string;
-  };
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
 
-  if (!title?.trim() || !category || !content?.trim()) {
-    return NextResponse.json({ error: '必須項目を入力してください。' }, { status: 400 });
+  const input = parsePostInput(await readJson(req));
+  if (typeof input === 'string') {
+    return NextResponse.json({ error: input }, { status: 400 });
   }
 
-  const post = await createPost({ title, category, content, emoji, coverImage });
+  const post = await createPost(input);
   return NextResponse.json(post, { status: 201 });
 }

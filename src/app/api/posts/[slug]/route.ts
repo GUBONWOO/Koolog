@@ -1,39 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPostBySlug, updatePost, deletePost } from '@/lib/posts';
-import { Category } from '@/types/post';
+import { isAuthed, requireAdmin } from '@/lib/auth';
+import { parsePostInput, readJson, SECRET_CATEGORY } from '@/lib/validate';
 
 type Params = { params: Promise<{ slug: string }> };
+
+const notFound = () => NextResponse.json({ error: '記事が見つかりません。' }, { status: 404 });
 
 export async function GET(_req: NextRequest, { params }: Params) {
   const { slug } = await params;
   const post = await getPostBySlug(slug);
-  if (!post) return NextResponse.json({ error: '記事が見つかりません。' }, { status: 404 });
+  // 비밀폴더 글은 로그인하지 않으면 존재 자체를 숨김
+  if (!post || (post.category === SECRET_CATEGORY && !(await isAuthed()))) return notFound();
   return NextResponse.json(post);
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
-  const { slug } = await params;
-  const body = await req.json();
-  const { title, category, content, emoji, coverImage } = body as {
-    title: string;
-    category: Category;
-    content: string;
-    emoji: string;
-    coverImage?: string;
-  };
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
 
-  if (!title?.trim() || !category || !content?.trim()) {
-    return NextResponse.json({ error: '必須項目を入力してください。' }, { status: 400 });
+  const { slug } = await params;
+  const input = parsePostInput(await readJson(req));
+  if (typeof input === 'string') {
+    return NextResponse.json({ error: input }, { status: 400 });
   }
 
-  const post = await updatePost(slug, { title, category, content, emoji, coverImage });
-  if (!post) return NextResponse.json({ error: '記事が見つかりません。' }, { status: 404 });
+  const post = await updatePost(slug, input);
+  if (!post) return notFound();
   return NextResponse.json(post);
 }
 
-export async function DELETE(_req: NextRequest, { params }: Params) {
+export async function DELETE(req: NextRequest, { params }: Params) {
+  const denied = await requireAdmin(req);
+  if (denied) return denied;
+
   const { slug } = await params;
   const ok = await deletePost(slug);
-  if (!ok) return NextResponse.json({ error: '記事が見つかりません。' }, { status: 404 });
+  if (!ok) return notFound();
   return NextResponse.json({ ok: true });
 }
