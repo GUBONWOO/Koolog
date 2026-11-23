@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS posts (
   content     TEXT NOT NULL,
   category    VARCHAR(50) NOT NULL,
   emoji       VARCHAR(10) DEFAULT '📝',
+  cover_image TEXT,
   date        VARCHAR(50),
   created_at  TIMESTAMPTZ DEFAULT NOW(),
   updated_at  TIMESTAMPTZ DEFAULT NOW()

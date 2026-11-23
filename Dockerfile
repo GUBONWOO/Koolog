@@ -27,9 +27,6 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
-# 데이터 파일 (볼륨 마운트 전 기본값)
-COPY --from=builder --chown=nextjs:nodejs /app/src/data ./src/data
-
 USER nextjs
 EXPOSE 3000
 
