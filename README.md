@@ -128,9 +128,23 @@ Docker Compose
 - **アップロードファイル配信** — 単一ファイル名のみ許可（パストラバーサル対策）、`X-Content-Type-Options: nosniff` と `Content-Security-Policy: sandbox` を付与。
 - **大容量アップロード** — Proxyを通るとリクエストボディが10MBまでしかバッファされないため、`/api/upload` はProxyの対象外にし、Route Handler内で同じチェックを行います。
 
-> **リバースプロキシについて**
-> nginx等を前に置く場合は `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` のように実際の接続元IPを**末尾に追加**する設定にしてください。
-> プロキシなしで直接公開する場合、IP判定はクライアントが送るヘッダーで偽装され得ますが、その場合でもPINログインが必要なので書き込みはできません。
+> **nginx（リバースプロキシ）の設定**
+> 外部公開はnginx（HTTPS）経由で行っています。クライアントが送ってきた `X-Forwarded-For` は捨て、実際の接続元IPで**上書き**します。
+> アップロード上限もアプリ側（動画200MB）に合わせます。
+>
+> ```nginx
+> client_max_body_size 210m;
+>
+> location / {
+>     proxy_pass http://localhost:8082;
+>     proxy_set_header Host $host;
+>     proxy_set_header X-Real-IP $remote_addr;
+>     proxy_set_header X-Forwarded-For $remote_addr;
+>     proxy_set_header X-Forwarded-Proto https;
+> }
+> ```
+>
+> 内部ネットワークからはポート8082に直接アクセスして投稿します。8082はルーターでポート開放しないでください（直接アクセスではIPヘッダーを偽装され得ます。その場合でもPINログインが必要なので書き込みはできません）。
 
 ---
 
