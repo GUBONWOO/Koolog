@@ -35,6 +35,7 @@
 ```
 src/
 ├── app/
+│   ├── layout.tsx               # 共通レイアウト（フォント・Navbar・Footer・サイト共通メタデータ）
 │   ├── page.tsx                 # ホーム（HomeContentをSuspenseでラップ）
 │   ├── blog/[slug]/
 │   │   ├── page.tsx             # 記事詳細（サーバーコンポーネント、DBを直接参照）
